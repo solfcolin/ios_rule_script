@@ -54,7 +54,7 @@ def classify(domains):
 #   （2026-11-27 实测 342/1020 条有 AAAA），并丢响应级语义。本次按用户明确要求改用纯 IP 写法。
 
 
-RULE_RE = re.compile(r"^(DOMAIN(?:-SUFFIX)?),([^,]+),REJECT\s*(?:#\s*(.*))?$")
+RULE_RE = re.compile(r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),REJECT\s*(?:#\s*(.*))?$")
 HOST_RE = re.compile(r"^([^#=]+?)\s*=\s*(?:server:)?127\.0\.0\.1\s*(?:#\s*(.*))?$")
 
 
@@ -129,24 +129,30 @@ def build_module(exact, suffix, version, annotations):
 
 
 def build_qx_list(exact, suffix, version):
-    """生成 Quantumult X 分流文件（filter_remote）：DOMAIN / DOMAIN-SUFFIX + REJECT。"""
+    """生成 Quantumult X 分流文件（filter_remote）：HOST / HOST-SUFFIX + REJECT。
+
+    QX 的规则类型是 HOST 系列（不是 Surge 的 DOMAIN 系列），REJECT 为 DNS 层拦截
+    （官方文档：REJECT 操作将向查询返回具有 127.0.0.1 的 DNS 响应）。
+    """
     total = len(exact) + len(suffix)
     lines = [
         "# 番茄小说 @zqzess",
         f"# 生成时间：{version}（规则最后变化日；仅在规则集变化时重生成并更新）",
         "# 用法：Quantumult X「分流」-> 「引用规则」，作为 filter_remote 引入，REJECT 走 REJECT 策略组。",
         "#",
-        "# 上游广告规则（自动生成，勿手改；与 Shadowrocket 模块同源同规则集，同为 DOMAIN/DOMAIN-SUFFIX + REJECT）",
+        "# 上游广告规则（自动生成，勿手改；与 Shadowrocket 模块同源同规则集）",
+        "# QX 语法：HOST / HOST-SUFFIX + REJECT（QX 的 REJECT 为 DNS 层拦截，返回 127.0.0.1 的 DNS 响应；",
+        "#       DOMAIN/DOMAIN-SUFFIX 是 Surge 写法，圈X 不识别，勿改回）。",
         "# 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）",
         f"# 条数：{total}（{len(exact)} 精确 + {len(suffix)} 后缀）",
         "#",
-        "# 注意：本文件全量按上游生成，未保留原手写 QX 特化规则（IP-CIDR / 精确 DOMAIN 绕开 QX DOMAIN-SUFFIX 等），",
-        "#       若个别域在圈X DOMAIN-SUFFIX 下不命中，按真机请求记录改回精确 DOMAIN。",
+        "# 注意：本文件全量按上游生成，未保留原手写 QX 特化规则（IP-CIDR / 精确 HOST 绕开 HOST-SUFFIX 等），",
+        "#       若个别域在圈X HOST-SUFFIX 下不命中，按真机请求记录改回精确 HOST。",
     ]
     for d in exact:
-        lines.append(f"DOMAIN,{d},REJECT")
+        lines.append(f"HOST,{d},REJECT")
     for d in suffix:
-        lines.append(f"DOMAIN-SUFFIX,{d},REJECT")
+        lines.append(f"HOST-SUFFIX,{d},REJECT")
     return "\n".join(lines) + "\n"
 
 
@@ -178,8 +184,8 @@ def main():
 
     exact, suffix = classify(domains)
     module_rules = set(f"HOST,{d}" for d in exact) | set(f"HOST,{d}" for d in suffix)
-    qx_rules = set(f"DOMAIN,{d},REJECT" for d in exact) | set(
-        f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix
+    qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
+        f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )
 
     # 模块（全量 [Host] `X = 127.0.0.1`）
