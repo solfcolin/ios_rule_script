@@ -11,9 +11,8 @@
         --output   Shadowrocket/module/FanQieNovel.module
 
 输入：三个 dnsmasq 风格配置文件（`address=/X/` 行，`#` 开头为注释）。
-输出：`[Rule]` 段模块 —— 全量 DOMAIN / DOMAIN-SUFFIX + REJECT（DNS 层拦截，不依赖 MITM）。
-      完整主机名 → `DOMAIN,X,REJECT`（精确拦）；注册域 → `DOMAIN-SUFFIX,X,REJECT`（拦 X 及全部子域）。
-      若指定 --output-qx，另生成 Quantumult X 分流文件（与模块同源同规则集，同为 REJECT 形式）。
+输出：`[Host]` 段模块 —— 全量 `X = 127.0.0.1`（用户 2026-11-29 决策，DNS 层映射本机拦截）。
+      若指定 --output-qx，另生成 Quantumult X 分流文件（与模块同源同规则集，DOMAIN / DOMAIN-SUFFIX + REJECT）。
 
 版本规则：版本 = 规则集最后变化日期；规则集无变化保持原日期（幂等），有变化置为今天。
 """
@@ -49,15 +48,14 @@ def classify(domains):
     return exact, suffix
 
 
-# 全量 [Rule] REJECT（用户 2026-11-28 决策，改回 [Rule]）：
-#   [Host] `server:127.0.0.1` 只拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会从 IPv6 逃逸
-#   （2026-11-27 实测 342/1020 条有 AAAA），且丢响应级语义；[Rule] REJECT 无此问题。
-#   历史实测坑（若再考虑 [Host]）：纯 IP 写法（`X = 127.0.0.1` / `0.0.0.0` / `::`）不生效，
-#   必须 `server:` 前缀（见 commit 8312968）。
+# 全量 [Host] 映射 `X = 127.0.0.1`（用户 2026-11-29 决策）：
+#   历史实测记录（保留供日后参考）：纯 IP 写法（`X = 127.0.0.1` / `0.0.0.0` / `::`）曾被认为不生效，
+#   `server:` 前缀写法可用；且 [Host] 只拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会逃逸
+#   （2026-11-27 实测 342/1020 条有 AAAA），并丢响应级语义。本次按用户明确要求改用纯 IP 写法。
 
 
 RULE_RE = re.compile(r"^(DOMAIN(?:-SUFFIX)?),([^,]+),REJECT\s*(?:#\s*(.*))?$")
-HOST_RE = re.compile(r"^([^#=]+?)\s*=\s*server:127\.0\.0\.1\s*(?:#\s*(.*))?$")
+HOST_RE = re.compile(r"^([^#=]+?)\s*=\s*(?:server:)?127\.0\.0\.1\s*(?:#\s*(.*))?$")
 
 
 def read_existing(path):
@@ -94,12 +92,12 @@ def read_version(path):
 
 
 def build_module(exact, suffix, version, annotations):
-    """产出全量 [Rule] 段模块（DOMAIN 精确 / DOMAIN-SUFFIX 注册域 + REJECT）。"""
+    """产出全量 [Host] 段模块（`X = 127.0.0.1`，精确/后缀均按主机名映射）。"""
     total = len(exact) + len(suffix)
     v = version
 
-    def rule_line(kind, d):
-        line = f"{kind},{d},REJECT"
+    def host_line(d):
+        line = f"{d} = 127.0.0.1"
         if d in annotations:
             line += f" # {annotations[d]}"
         return line
@@ -107,13 +105,13 @@ def build_module(exact, suffix, version, annotations):
     lines = [
         "#!name=番茄小说 @zqzess",
         f"#!desc=番茄小说/红果 DNS 广告屏蔽, version = {v}",
-        "#!desc=（[Rule] DNS 层拦截，源自 home-dns-adblock/config）",
-        "[Rule]",
-        "# 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。",
-        "#   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 ads3-normal-hl.zijieapi.com）。",
-        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。",
-        "#   曾于 2026-11-27 全量改用 [Host] `server:127.0.0.1`，2026-11-28 改回 [Rule]：",
-        "#   server:127.0.0.1 只拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会逃逸（实测 342/1020 条有）。",
+        "#!desc=（[Host] DNS 层拦截，源自 home-dns-adblock/config）",
+        "[Host]",
+        "# 全部走 [Host] `域名 = 127.0.0.1` 映射本机拦截，不依赖 MITM。",
+        "#   完整广告主机名与注册域同一写法（见下方逐条），127.0.0.1 即本机，连接失败即拦截。",
+        "#   注意（历史实测，2026-11-27）：纯 IP 写法曾被认为不生效、需 `server:127.0.0.1` 前缀；",
+        "#   且 [Host] 仅拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会走 IPv6 逃逸（1020 条中 342 条有）。",
+        "#   2026-11-29 按用户明确决策改为纯 IP 写法。",
         "# 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。",
         "# ═══════════════════════════════════════════",
         "# 来源：home-dns-adblock/config（adblock-upstream.conf + adblock-extra.conf + adblock-fq.conf）",
@@ -124,9 +122,9 @@ def build_module(exact, suffix, version, annotations):
         f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条",
     ]
     for d in exact:
-        lines.append(rule_line("DOMAIN", d))
+        lines.append(host_line(d))
     for d in suffix:
-        lines.append(rule_line("DOMAIN-SUFFIX", d))
+        lines.append(host_line(d))
     return "\n".join(lines) + "\n"
 
 
@@ -179,19 +177,20 @@ def main():
             sys.exit(1)
 
     exact, suffix = classify(domains)
-    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact) | set(
+    module_rules = set(f"HOST,{d}" for d in exact) | set(f"HOST,{d}" for d in suffix)
+    qx_rules = set(f"DOMAIN,{d},REJECT" for d in exact) | set(
         f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix
     )
 
-    # 模块（全量 [Rule] DNS 拦截）
+    # 模块（全量 [Host] `X = 127.0.0.1`）
     old_rules, annotations = read_existing(args.output)
     version = resolve_version(args.output, module_rules)
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(build_module(exact, suffix, version, annotations))
 
-    # QX 分流文件（可选，各自独立跟踪版本；与模块同源同规则集，规则形式一致）
+    # QX 分流文件（可选，各自独立跟踪版本；与模块同源同规则集）
     if args.output_qx:
-        version_qx = resolve_version(args.output_qx, module_rules)
+        version_qx = resolve_version(args.output_qx, qx_rules)
         with open(args.output_qx, "w", encoding="utf-8") as f:
             f.write(build_qx_list(exact, suffix, version_qx))
         print(
@@ -200,7 +199,7 @@ def main():
         )
 
     print(
-        f"模块：{len(exact)} 精确 + {len(suffix)} 后缀 = {len(exact) + len(suffix)} 条 [Rule]，"
+        f"模块：{len(exact)} 精确 + {len(suffix)} 后缀 = {len(exact) + len(suffix)} 条 [Host]，"
         f"version={version}"
     )
 
