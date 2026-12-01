@@ -54,9 +54,13 @@ def classify(domains):
 #   2026-12-01 改回 [Rule]；纯 IP 写法不生效、[Host] 只拦 A 记录且丢响应级语义。
 
 UDP_AND_RE = re.compile(r"^ads\d+-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com$")
+# 广告专用签名的 CDN 节点：加 `extended-matching`，让 CNAME 指向它的一次性域名也能命中。
+EXT_MATCH_RE = re.compile(r"-ad-sign\.byteimg\.com$")
 
 
-RULE_RE = re.compile(r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),REJECT\s*(?:#\s*(.*))?$")
+RULE_RE = re.compile(
+    r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),REJECT(?:,extended-matching)?\s*(?:#\s*(.*))?$"
+)
 HOST_RE = re.compile(r"^([^#=]+?)\s*=\s*(?:server:)?127\.0\.0\.1\s*(?:#\s*(.*))?$")
 
 
@@ -100,6 +104,8 @@ def build_module(exact, suffix, version, annotations):
 
     def rule_line(kind, d):
         line = f"{kind},{d},REJECT"
+        if EXT_MATCH_RE.search(d):
+            line += ",extended-matching"
         if d in annotations:
             line += f" # {annotations[d]}"
         return line
@@ -112,6 +118,7 @@ def build_module(exact, suffix, version, annotations):
         "# 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。",
         "#   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 ads3-normal-lf.zijieapi.com）。",
         "#   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。",
+        "#   `*-ad-sign.byteimg.com` 广告签名节点加 `extended-matching`：CNAME 指向它的别名域名同样命中。",
         "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
         "# 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。",
         "# ═══════════════════════════════════════════",

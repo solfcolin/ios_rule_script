@@ -5,6 +5,7 @@
 # 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。
 #   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 ads3-normal-lf.zijieapi.com）。
 #   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。
+#   `*-ad-sign.byteimg.com` 广告签名节点加 `extended-matching`：CNAME 指向它的别名域名同样命中。
 #   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。
 # 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。
 # ═══════════════════════════════════════════
@@ -649,16 +650,16 @@ DOMAIN,p2pchunk-table.douyucdn.cn,REJECT
 DOMAIN,p2plive-ali.douyucdn.cn,REJECT
 DOMAIN,p2pupdate.gamedl.qq.com,REJECT
 DOMAIN,p2pupgrade.gamedl.qq.com,REJECT
-DOMAIN,p3-ad-sign.byteimg.com,REJECT
+DOMAIN,p3-ad-sign.byteimg.com,REJECT,extended-matching
 DOMAIN,p3-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p3-lm.adkwai.com,REJECT
 DOMAIN,p3-tt.byteimg.com,REJECT
 DOMAIN,p4-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p5-be-pack-sign.pglstatp-toutiao.com,REJECT
-DOMAIN,p6-ad-sign.byteimg.com,REJECT
+DOMAIN,p6-ad-sign.byteimg.com,REJECT,extended-matching
 DOMAIN,p6-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p66-ad.adkwai.com,REJECT
-DOMAIN,p9-ad-sign.byteimg.com,REJECT
+DOMAIN,p9-ad-sign.byteimg.com,REJECT,extended-matching
 DOMAIN,pagead2.googleadservices.com,REJECT
 DOMAIN,pagead2.googlesyndication.com,REJECT
 DOMAIN,paster-cmp.hismarttv.com,REJECT
