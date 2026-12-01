@@ -11,8 +11,9 @@
         --output   Shadowrocket/module/FanQieNovel.module
 
 输入：三个 dnsmasq 风格配置文件（`address=/X/` 行，`#` 开头为注释）。
-输出：`[Host]` 段模块 —— 全量 `X = 127.0.0.1`（用户 2026-11-29 决策，DNS 层映射本机拦截）。
-      若指定 --output-qx，另生成 Quantumult X 分流文件（与模块同源同规则集，DOMAIN / DOMAIN-SUFFIX + REJECT）。
+输出：`[Rule]` 段模块 —— DOMAIN / DOMAIN-SUFFIX + REJECT（DNS 层拦截），
+      另对广告投放接口的 UDP/QUIC 流量追加 AND 逻辑规则（真机未确认 SR 支持时删该段即可）。
+      若指定 --output-qx，另生成 Quantumult X 分流文件（HOST / HOST-SUFFIX + REJECT）。
 
 版本规则：版本 = 规则集最后变化日期；规则集无变化保持原日期（幂等），有变化置为今天。
 """
@@ -48,10 +49,11 @@ def classify(domains):
     return exact, suffix
 
 
-# 全量 [Host] 映射 `X = 127.0.0.1`（用户 2026-11-29 决策）：
-#   历史实测记录（保留供日后参考）：纯 IP 写法（`X = 127.0.0.1` / `0.0.0.0` / `::`）曾被认为不生效，
-#   `server:` 前缀写法可用；且 [Host] 只拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会逃逸
-#   （2026-11-27 实测 342/1020 条有 AAAA），并丢响应级语义。本次按用户明确要求改用纯 IP 写法。
+# [Rule] 为主，另对广告投放接口的 UDP/QUIC 流量加 AND 逻辑规则（见 build_module）。
+#   历史：2026-11-29 曾按用户决策全量改 [Host] `X = 127.0.0.1`，真机实测一条不拦，
+#   2026-12-01 改回 [Rule]；纯 IP 写法不生效、[Host] 只拦 A 记录且丢响应级语义。
+
+UDP_AND_RE = re.compile(r"^ads\d+-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com$")
 
 
 RULE_RE = re.compile(r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),REJECT\s*(?:#\s*(.*))?$")
@@ -92,12 +94,12 @@ def read_version(path):
 
 
 def build_module(exact, suffix, version, annotations):
-    """产出全量 [Host] 段模块（`X = 127.0.0.1`，精确/后缀均按主机名映射）。"""
+    """产出 [Rule] 段模块（DOMAIN / DOMAIN-SUFFIX + REJECT）+ 广告接口的 UDP/QUIC AND 规则。"""
     total = len(exact) + len(suffix)
     v = version
 
-    def host_line(d):
-        line = f"{d} = 127.0.0.1"
+    def rule_line(kind, d):
+        line = f"{kind},{d},REJECT"
         if d in annotations:
             line += f" # {annotations[d]}"
         return line
@@ -105,13 +107,12 @@ def build_module(exact, suffix, version, annotations):
     lines = [
         "#!name=番茄小说 @zqzess",
         f"#!desc=番茄小说/红果 DNS 广告屏蔽, version = {v}",
-        "#!desc=（[Host] DNS 层拦截，源自 home-dns-adblock/config）",
-        "[Host]",
-        "# 全部走 [Host] `域名 = 127.0.0.1` 映射本机拦截，不依赖 MITM。",
-        "#   完整广告主机名与注册域同一写法（见下方逐条），127.0.0.1 即本机，连接失败即拦截。",
-        "#   注意（历史实测，2026-11-27）：纯 IP 写法曾被认为不生效、需 `server:127.0.0.1` 前缀；",
-        "#   且 [Host] 仅拦 IPv4（A 记录），有 AAAA（IPv6）记录的域名会走 IPv6 逃逸（1020 条中 342 条有）。",
-        "#   2026-11-29 按用户明确决策改为纯 IP 写法。",
+        "#!desc=（[Rule] DNS 层拦截，源自 home-dns-adblock/config）",
+        "[Rule]",
+        "# 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。",
+        "#   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 ads3-normal-lf.zijieapi.com）。",
+        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。",
+        "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
         "# 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。",
         "# ═══════════════════════════════════════════",
         "# 来源：home-dns-adblock/config（adblock-upstream.conf + adblock-extra.conf + adblock-fq.conf）",
@@ -122,9 +123,20 @@ def build_module(exact, suffix, version, annotations):
         f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条",
     ]
     for d in exact:
-        lines.append(host_line(d))
+        lines.append(rule_line("DOMAIN", d))
     for d in suffix:
-        lines.append(host_line(d))
+        lines.append(rule_line("DOMAIN-SUFFIX", d))
+
+    # UDP/QUIC：广告投放接口常走 QUIC（UDP 443），AND 规则只掐 UDP，TCP 正常流量放行。
+    udp_hosts = [d for d in exact if UDP_AND_RE.match(d)]
+    lines.extend([
+        "# ═══════════════════════════════════════════",
+        "# 广告接口 UDP/QUIC 拦截（AND 逻辑规则，`PROTOCOL,UDP` 只掐 QUIC，TCP 通行）",
+        "# 注意：Shadowrocket 对 `PROTOCOL` 子条件的支持未经确认；真机若请求记录无命中，删掉本段即可，上方 [Rule] 不受影响。",
+        f"# UDP 规则数：{len(udp_hosts)}",
+    ])
+    for d in udp_hosts:
+        lines.append(f"AND,((DOMAIN,{d}),(PROTOCOL,UDP)),REJECT")
     return "\n".join(lines) + "\n"
 
 
@@ -183,12 +195,14 @@ def main():
             sys.exit(1)
 
     exact, suffix = classify(domains)
-    module_rules = set(f"HOST,{d}" for d in exact) | set(f"HOST,{d}" for d in suffix)
+    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact) | set(
+        f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix
+    )
     qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
         f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )
 
-    # 模块（全量 [Host] `X = 127.0.0.1`）
+    # 模块（[Rule] DNS 拦截 + 广告接口 UDP/QUIC AND 规则）
     old_rules, annotations = read_existing(args.output)
     version = resolve_version(args.output, module_rules)
     with open(args.output, "w", encoding="utf-8") as f:
@@ -205,7 +219,7 @@ def main():
         )
 
     print(
-        f"模块：{len(exact)} 精确 + {len(suffix)} 后缀 = {len(exact) + len(suffix)} 条 [Host]，"
+        f"模块：{len(exact)} 精确 + {len(suffix)} 后缀 = {len(exact) + len(suffix)} 条 [Rule]，"
         f"version={version}"
     )
 
