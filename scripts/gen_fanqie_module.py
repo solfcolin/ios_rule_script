@@ -109,6 +109,10 @@ MAP_LOCAL_MITM = [
 #   通配规则不支持 extended-matching（仅 DOMAIN/DOMAIN-SUFFIX 支持），故省略该参数。
 WILDCARD_RULES = [
     (r"^log\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT"),
+    (r"^rtlog\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT"),
+    (r"^rtlog\d+-applog-lf\.fqnovel\.com$", "DOMAIN-WILDCARD,rtlog*-applog-lf.fqnovel.com,REJECT"),
+    (r"^mon\d+-misc-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT"),
+    (r"^mon\d+-misc-lf\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT"),
 ]
 # 用户 2026-12-01 决策：所有 DOMAIN / DOMAIN-SUFFIX 规则统一加 `extended-matching`
 # （CNAME 链别名域名同样命中），AND 子条件与 IP 类规则不适用，保持原样。

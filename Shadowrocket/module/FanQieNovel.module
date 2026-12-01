@@ -576,9 +576,6 @@ DOMAIN,mobile.events.data.microsoft.com,REJECT,extended-matching
 DOMAIN,mobilead.kuwo.cn,REJECT,extended-matching
 DOMAIN,mobilelog.kugou.com,REJECT,extended-matching
 DOMAIN,mobilelog.upqzfile.com,REJECT,extended-matching
-DOMAIN,mon11-misc-hl.fqnovel.com,REJECT,extended-matching
-DOMAIN,mon11-misc-lf.fqnovel.com,REJECT,extended-matching # # 番茄杂项上报 实测 26 次
-DOMAIN,mon3-misc-lf.fqnovel.com,REJECT,extended-matching # # 番茄杂项上报 实测 2 次
 DOMAIN,monitor-ads-test.huan.tv,REJECT,extended-matching
 DOMAIN,monitor-uu.play.aiseet.atianqi.com,REJECT,extended-matching
 DOMAIN,monitor.adxsenmeng.com,REJECT,extended-matching
@@ -696,10 +693,6 @@ DOMAIN,rt.applovin.com,REJECT,extended-matching
 DOMAIN,rt.applvn.com,REJECT,extended-matching
 DOMAIN,rtb.adxsenmeng.com,REJECT,extended-matching
 DOMAIN,rtb.voiceads.cn,REJECT,extended-matching
-DOMAIN,rtlog3-applog-hl.fqnovel.com,REJECT,extended-matching
-DOMAIN,rtlog3-applog-lf.fqnovel.com,REJECT,extended-matching # # 番茄埋点 实测 4 次
-DOMAIN,rtlog5-applog-hl.fqnovel.com,REJECT,extended-matching
-DOMAIN,rtlog5-applog-lf.fqnovel.com,REJECT,extended-matching # # 番茄埋点 实测 27 次
 DOMAIN,s.amazon-adsystem.com,REJECT,extended-matching
 DOMAIN,s1.cdn-sg.advlion.com,REJECT,extended-matching
 DOMAIN,s8t.teads.tv,REJECT,extended-matching
@@ -1019,6 +1012,10 @@ DOMAIN-SUFFIX,zhangyuyidong.cn,REJECT,extended-matching
 # ═══════════════════════════════════════════
 # 埋点主机折叠为通配：数字序号主机合并成一条，上游新增序号无需再补规则（纯埋点，非内容 CDN）。
 DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT
+DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT
+DOMAIN-WILDCARD,rtlog*-applog-lf.fqnovel.com,REJECT
+DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT
+DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT
 # ═══════════════════════════════════════════
 # 广告接口 UDP/QUIC 拦截（AND 逻辑规则，`PROTOCOL,UDP` 只掐 QUIC，TCP 通行）
 # 注意：Shadowrocket 对 `PROTOCOL` 子条件的支持未经确认；真机若请求记录无命中，删掉本段即可，上方 [Rule] 不受影响。
