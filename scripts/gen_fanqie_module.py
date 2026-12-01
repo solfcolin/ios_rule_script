@@ -62,6 +62,20 @@ def ads_dict_hosts(exact):
     return [d for d in exact if UDP_AND_RE.match(d)]
 
 
+def wildcard_collapse(exact):
+    """把「数字序号 + 固定后缀」的埋点主机折叠成通配规则。
+
+    返回 (被折叠的主机集合, 通配规则字符串列表)；被折叠主机不再逐条进 [Rule]。
+    """
+    collapsed, out = set(), []
+    for rex, wc in WILDCARD_RULES:
+        for d in exact:
+            if re.match(rex, d):
+                collapsed.add(d)
+        out.append(wc)
+    return collapsed, out
+
+
 # Map Local：广告 SDK 的请求接口返回 200 + 空 JSON，SDK 判定"无广告"。
 # 这些域名同样必须从 [Rule] 排除（含整域后缀），否则连接先被 REJECT，Map Local 失效。
 MAP_LOCAL = [
@@ -90,6 +104,12 @@ MAP_LOCAL_MITM = [
 ]
 
 
+# 用户 2026-12-01 决策：把「数字序号 + 固定后缀」的埋点主机折叠成 DOMAIN-WILDCARD，
+#   避免上游每加一个序号就要补一条。这些是纯日志/埋点主机，非内容 CDN，通配无误伤。
+#   通配规则不支持 extended-matching（仅 DOMAIN/DOMAIN-SUFFIX 支持），故省略该参数。
+WILDCARD_RULES = [
+    (r"^log\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT"),
+]
 # 用户 2026-12-01 决策：所有 DOMAIN / DOMAIN-SUFFIX 规则统一加 `extended-matching`
 # （CNAME 链别名域名同样命中），AND 子条件与 IP 类规则不适用，保持原样。
 
@@ -126,6 +146,10 @@ def read_existing(path):
                 for rex, params in MAP_LOCAL:
                     if line == f"{rex} {params}":
                         rules.add(f"ML,{rex}")
+                        break
+                m = re.match(r"^DOMAIN-WILDCARD,([^,]+),REJECT$", line)
+                if m:
+                    rules.add(f"WC,{m.group(1)}")
     return rules, annotations
 
 
@@ -149,7 +173,8 @@ def build_module(exact, suffix, version, annotations):
     dict_set = set(dict_hosts)
     ml_hosts = [d for d in exact if MAP_LOCAL_HOST_RE.search(d)]
     ml_set = set(ml_hosts)
-    passthrough = dict_set | ml_set
+    wc_collapsed, wc_lines = wildcard_collapse(exact)
+    passthrough = dict_set | ml_set | wc_collapsed
 
     def rule_line(kind, d):
         line = f"{kind},{d},REJECT,extended-matching"
@@ -186,6 +211,14 @@ def build_module(exact, suffix, version, annotations):
         if d in MAP_LOCAL_SUFFIX_EXCLUDE:
             continue
         lines.append(rule_line("DOMAIN-SUFFIX", d))
+
+    if wc_lines:
+        lines.extend([
+            "# ═══════════════════════════════════════════",
+            "# 埋点主机折叠为通配：数字序号主机合并成一条，上游新增序号无需再补规则（纯埋点，非内容 CDN）。",
+        ])
+        for wc in wc_lines:
+            lines.append(wc)
 
     # UDP/QUIC：广告投放接口常走 QUIC（UDP 443），AND 规则只掐 UDP，TCP 正常流量放行。
     udp_hosts = [d for d in exact if UDP_AND_RE.match(d)]
@@ -278,13 +311,18 @@ def main():
     exact, suffix = classify(domains)
     dict_set = set(ads_dict_hosts(exact))
     ml_set = set(d for d in exact if MAP_LOCAL_HOST_RE.search(d))
-    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set | ml_set) | set(
+    wc_collapsed, wc_lines = wildcard_collapse(exact)
+    module_rules = set(
+        f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set | ml_set | wc_collapsed
+    ) | set(
         f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix if d not in MAP_LOCAL_SUFFIX_EXCLUDE
     )
     if dict_set:
         module_rules.add(f"RW,{ADS_REWRITE_REGEX}")
     for rex, _ in MAP_LOCAL:
         module_rules.add(f"ML,{rex}")
+    for wc in wc_lines:
+        module_rules.add(f"WC,{wc}")
     qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
         f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )
