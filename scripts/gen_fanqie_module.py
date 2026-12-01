@@ -54,6 +54,14 @@ def classify(domains):
 #   2026-12-01 改回 [Rule]；纯 IP 写法不生效、[Host] 只拦 A 记录且丢响应级语义。
 
 UDP_AND_RE = re.compile(r"^ads\d+-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com$")
+ADS_REWRITE_REGEX = r"^https://ads[35]-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com(?::443)?/"
+
+
+def ads_dict_hosts(exact):
+    """走 reject-dict 的广告投放接口（从 [Rule] 里排除，避免连接被 REJECT 掉）。"""
+    return [d for d in exact if UDP_AND_RE.match(d)]
+
+
 # 用户 2026-12-01 决策：所有 DOMAIN / DOMAIN-SUFFIX 规则统一加 `extended-matching`
 # （CNAME 链别名域名同样命中），AND 子条件与 IP 类规则不适用，保持原样。
 
@@ -83,6 +91,9 @@ def read_existing(path):
                     rules.add(f"HOST,{domain}")
                     if m.group(2):
                         annotations[domain] = m.group(2)
+                    continue
+                if line == f"{ADS_REWRITE_REGEX} reject-dict":
+                    rules.add(f"RW,{ADS_REWRITE_REGEX}")
     return rules, annotations
 
 
@@ -98,9 +109,12 @@ def read_version(path):
 
 
 def build_module(exact, suffix, version, annotations):
-    """产出 [Rule] 段模块（DOMAIN / DOMAIN-SUFFIX + REJECT）+ 广告接口的 UDP/QUIC AND 规则。"""
+    """产出 [Rule] 段模块（DOMAIN / DOMAIN-SUFFIX + REJECT）+ 广告接口的 UDP/QUIC AND 规则
+    + 广告接口的 [URL Rewrite] reject-dict（返回空 JSON，避免 SDK 报错/重试）+ [MITM]。"""
     total = len(exact) + len(suffix)
     v = version
+    dict_hosts = ads_dict_hosts(exact)
+    dict_set = set(dict_hosts)
 
     def rule_line(kind, d):
         line = f"{kind},{d},REJECT,extended-matching"
@@ -111,12 +125,14 @@ def build_module(exact, suffix, version, annotations):
     lines = [
         "#!name=番茄小说 @zqzess",
         f"#!desc=番茄小说/红果 DNS 广告屏蔽, version = {v}",
-        "#!desc=（[Rule] DNS 层拦截，源自 home-dns-adblock/config）",
+        "#!desc=（[Rule] DNS 层拦截 + 广告接口 reject-dict，源自 home-dns-adblock/config）",
         "[Rule]",
-        "# 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。",
-        "#   完整广告主机名 → `DOMAIN,X,REJECT,extended-matching` 精确拦（如 ads3-normal-lf.zijieapi.com）。",
+        "# 域名规则走 [Rule] DNS 层拦截，不依赖 [Host] 映射。",
+        "#   完整广告主机名 → `DOMAIN,X,REJECT,extended-matching` 精确拦（如 p9-ad-sign.byteimg.com）。",
         "#   注册域 → `DOMAIN-SUFFIX,X,REJECT,extended-matching` 拦 X 及全部子域（如 googleadservices.com）。",
-        "#   守规则的都加 `extended-matching`：CNAME 链里指向广告域的别名主机同样命中。",
+        "#   规则都加 `extended-matching`：CNAME 链里指向广告域的别名主机同样命中。",
+        "#   `ads{3,5}-normal*` 广告投放接口不在此段：它们走 [URL Rewrite] reject-dict（见文件末尾），",
+        "#     因为响应级 REJECT-DICT 能让 SDK 拿到空 JSON 而不是连接失败，不会触发报错/重试循环。",
         "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
         "# 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。",
         "# ═══════════════════════════════════════════",
@@ -125,9 +141,11 @@ def build_module(exact, suffix, version, annotations):
         "# 上游广告规则（自动生成，勿手改）",
         "# 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）",
         f"# 条数：{total}（已过白名单过滤）",
-        f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条",
+        f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条（其中 {len(dict_hosts)} 条改走 reject-dict）",
     ]
     for d in exact:
+        if d in dict_set:
+            continue
         lines.append(rule_line("DOMAIN", d))
     for d in suffix:
         lines.append(rule_line("DOMAIN-SUFFIX", d))
@@ -142,6 +160,19 @@ def build_module(exact, suffix, version, annotations):
     ])
     for d in udp_hosts:
         lines.append(f"AND,((DOMAIN,{d}),(PROTOCOL,UDP)),REJECT")
+
+    # reject-dict：返回空 JSON，广告 SDK 拿到合法响应，不会因连接失败无限重试。
+    lines.extend([
+        "",
+        "[URL Rewrite]",
+        "# 广告投放接口：reject-dict 返回空 JSON `{}`，SDK 视为请求成功，减少报错/重试循环。",
+        "# 注意：这里的域名必须从上方 [Rule] 移除，否则连接在域名阶段被 REJECT，重写根本没机会执行。",
+        f"{ADS_REWRITE_REGEX} reject-dict",
+        "",
+        "[MITM]",
+        "# URL Rewrite 只对 MITM 域名生效；这些域名未做证书锁定（真机验证），其余共用 CDN 不加入。",
+        f"hostname = %APPEND% {','.join(dict_hosts)}",
+    ])
     return "\n".join(lines) + "\n"
 
 
@@ -200,9 +231,12 @@ def main():
             sys.exit(1)
 
     exact, suffix = classify(domains)
-    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact) | set(
+    dict_set = set(ads_dict_hosts(exact))
+    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set) | set(
         f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix
     )
+    if dict_set:
+        module_rules.add(f"RW,{ADS_REWRITE_REGEX}")
     qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
         f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )

@@ -1,11 +1,13 @@
 #!name=番茄小说 @zqzess
 #!desc=番茄小说/红果 DNS 广告屏蔽, version = 2026-12-01
-#!desc=（[Rule] DNS 层拦截，源自 home-dns-adblock/config）
+#!desc=（[Rule] DNS 层拦截 + 广告接口 reject-dict，源自 home-dns-adblock/config）
 [Rule]
-# 全部走 [Rule] DNS 层拦截，不依赖 [Host] 映射、不依赖 MITM。
-#   完整广告主机名 → `DOMAIN,X,REJECT,extended-matching` 精确拦（如 ads3-normal-lf.zijieapi.com）。
+# 域名规则走 [Rule] DNS 层拦截，不依赖 [Host] 映射。
+#   完整广告主机名 → `DOMAIN,X,REJECT,extended-matching` 精确拦（如 p9-ad-sign.byteimg.com）。
 #   注册域 → `DOMAIN-SUFFIX,X,REJECT,extended-matching` 拦 X 及全部子域（如 googleadservices.com）。
-#   守规则的都加 `extended-matching`：CNAME 链里指向广告域的别名主机同样命中。
+#   规则都加 `extended-matching`：CNAME 链里指向广告域的别名主机同样命中。
+#   `ads{3,5}-normal*` 广告投放接口不在此段：它们走 [URL Rewrite] reject-dict（见文件末尾），
+#     因为响应级 REJECT-DICT 能让 SDK 拿到空 JSON 而不是连接失败，不会触发报错/重试循环。
 #   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。
 # 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。
 # ═══════════════════════════════════════════
@@ -14,7 +16,7 @@
 # 上游广告规则（自动生成，勿手改）
 # 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）
 # 条数：1020（已过白名单过滤）
-# 精确 951 条 + 后缀 69 条
+# 精确 951 条 + 后缀 69 条（其中 8 条改走 reject-dict）
 DOMAIN,1500020991.vodplayer.wxamedia.com,REJECT,extended-matching
 DOMAIN,1500022744.vodplayer.wxamedia.com,REJECT,extended-matching
 DOMAIN,1500026601.vodplayer.wxamedia.com,REJECT,extended-matching
@@ -122,14 +124,6 @@ DOMAIN,ads.service.kugou.com,REJECT,extended-matching
 DOMAIN,ads.v3mh.com,REJECT,extended-matching
 DOMAIN,ads.youtube.com,REJECT,extended-matching
 DOMAIN,ads.zhinengxiyifang.cn,REJECT,extended-matching
-DOMAIN,ads3-normal-hl.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads3-normal-lf.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads3-normal-lq.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads3-normal.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads5-normal-hl.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads5-normal-lf.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads5-normal-lq.zijieapi.com,REJECT,extended-matching
-DOMAIN,ads5-normal.zijieapi.com,REJECT,extended-matching
 DOMAIN,adscdn.baidu.com,REJECT,extended-matching
 DOMAIN,adsdk.vivo.com.cn,REJECT,extended-matching
 DOMAIN,adse.test.ximalaya.com,REJECT,extended-matching
@@ -1047,3 +1041,12 @@ AND,((DOMAIN,ads5-normal-hl.zijieapi.com),(PROTOCOL,UDP)),REJECT
 AND,((DOMAIN,ads5-normal-lf.zijieapi.com),(PROTOCOL,UDP)),REJECT
 AND,((DOMAIN,ads5-normal-lq.zijieapi.com),(PROTOCOL,UDP)),REJECT
 AND,((DOMAIN,ads5-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT
+
+[URL Rewrite]
+# 广告投放接口：reject-dict 返回空 JSON `{}`，SDK 视为请求成功，减少报错/重试循环。
+# 注意：这里的域名必须从上方 [Rule] 移除，否则连接在域名阶段被 REJECT，重写根本没机会执行。
+^https://ads[35]-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com(?::443)?/ reject-dict
+
+[MITM]
+# URL Rewrite 只对 MITM 域名生效；这些域名未做证书锁定（真机验证），其余共用 CDN 不加入。
+hostname = %APPEND% ads3-normal-hl.zijieapi.com,ads3-normal-lf.zijieapi.com,ads3-normal-lq.zijieapi.com,ads3-normal.zijieapi.com,ads5-normal-hl.zijieapi.com,ads5-normal-lf.zijieapi.com,ads5-normal-lq.zijieapi.com,ads5-normal.zijieapi.com
