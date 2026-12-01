@@ -62,6 +62,34 @@ def ads_dict_hosts(exact):
     return [d for d in exact if UDP_AND_RE.match(d)]
 
 
+# Map Local：广告 SDK 的请求接口返回 200 + 空 JSON，SDK 判定"无广告"。
+# 这些域名同样必须从 [Rule] 排除（含整域后缀），否则连接先被 REJECT，Map Local 失效。
+MAP_LOCAL = [
+    (
+        r"^https://[^/]*pangolin-sdk-toutiao[^/]*/api/ad/union/sdk/",
+        'data-type=text data="{}" status-code=200 header="Content-Type:application/json"',
+    ),
+    (
+        r"^https://(?:[^/]*\.)?snssdk\.com/api/ad/",
+        'data-type=text data="{}" status-code=200 header="Content-Type:application/json"',
+    ),
+]
+# 需要从 [Rule] 让路的域名：主机名含该串，或等于这些整域后缀。
+MAP_LOCAL_HOST_RE = re.compile(r"pangolin-sdk-toutiao")
+MAP_LOCAL_SUFFIX_EXCLUDE = {"pangolin-sdk-toutiao.com", "pangolin-sdk-toutiao-b.com"}
+# Map Local 需要 MITM；snssdk 用通配（其下已 REJECT 的主机不受影响，未列出的才会真正被改写）。
+MAP_LOCAL_MITM = [
+    "*.pangolin-sdk-toutiao.com",
+    "*.pangolin-sdk-toutiao-b.com",
+    "*.pangolin-sdk-toutiao1.com",
+    "*.pangolin-sdk-toutiao2.com",
+    "*.pangolin-sdk-toutiao3.com",
+    "*.pangolin-sdk-toutiao4.com",
+    "*.pangolin-sdk-toutiao5.com",
+    "*.snssdk.com",
+]
+
+
 # 用户 2026-12-01 决策：所有 DOMAIN / DOMAIN-SUFFIX 规则统一加 `extended-matching`
 # （CNAME 链别名域名同样命中），AND 子条件与 IP 类规则不适用，保持原样。
 
@@ -94,6 +122,10 @@ def read_existing(path):
                     continue
                 if line == f"{ADS_REWRITE_REGEX} reject-dict":
                     rules.add(f"RW,{ADS_REWRITE_REGEX}")
+                    continue
+                for rex, params in MAP_LOCAL:
+                    if line == f"{rex} {params}":
+                        rules.add(f"ML,{rex}")
     return rules, annotations
 
 
@@ -115,6 +147,9 @@ def build_module(exact, suffix, version, annotations):
     v = version
     dict_hosts = ads_dict_hosts(exact)
     dict_set = set(dict_hosts)
+    ml_hosts = [d for d in exact if MAP_LOCAL_HOST_RE.search(d)]
+    ml_set = set(ml_hosts)
+    passthrough = dict_set | ml_set
 
     def rule_line(kind, d):
         line = f"{kind},{d},REJECT,extended-matching"
@@ -144,10 +179,12 @@ def build_module(exact, suffix, version, annotations):
         f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条（其中 {len(dict_hosts)} 条改走 reject-dict）",
     ]
     for d in exact:
-        if d in dict_set:
+        if d in passthrough:
             continue
         lines.append(rule_line("DOMAIN", d))
     for d in suffix:
+        if d in MAP_LOCAL_SUFFIX_EXCLUDE:
+            continue
         lines.append(rule_line("DOMAIN-SUFFIX", d))
 
     # UDP/QUIC：广告投放接口常走 QUIC（UDP 443），AND 规则只掐 UDP，TCP 正常流量放行。
@@ -169,9 +206,17 @@ def build_module(exact, suffix, version, annotations):
         "# 注意：这里的域名必须从上方 [Rule] 移除，否则连接在域名阶段被 REJECT，重写根本没机会执行。",
         f"{ADS_REWRITE_REGEX} reject-dict",
         "",
+        "[Map Local]",
+        "# 穿山甲广告请求接口：返回 200 + 空 JSON，SDK 判定无广告，不触发报错/重试。",
+        "# 这些域名（含 pangolin-sdk-toutiao* 整域）已从上方 [Rule] 移除，其余路径按正常链路放行。",
+    ])
+    for rex, params in MAP_LOCAL:
+        lines.append(f"{rex} {params}")
+    lines.extend([
+        "",
         "[MITM]",
-        "# URL Rewrite 只对 MITM 域名生效；这些域名未做证书锁定（真机验证），其余共用 CDN 不加入。",
-        f"hostname = %APPEND% {','.join(dict_hosts)}",
+        "# URL Rewrite / Map Local 只对 MITM 域名生效。",
+        f"hostname = %APPEND% {','.join(MAP_LOCAL_MITM + dict_hosts)}",
     ])
     return "\n".join(lines) + "\n"
 
@@ -232,11 +277,14 @@ def main():
 
     exact, suffix = classify(domains)
     dict_set = set(ads_dict_hosts(exact))
-    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set) | set(
-        f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix
+    ml_set = set(d for d in exact if MAP_LOCAL_HOST_RE.search(d))
+    module_rules = set(f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set | ml_set) | set(
+        f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix if d not in MAP_LOCAL_SUFFIX_EXCLUDE
     )
     if dict_set:
         module_rules.add(f"RW,{ADS_REWRITE_REGEX}")
+    for rex, _ in MAP_LOCAL:
+        module_rules.add(f"ML,{rex}")
     qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
         f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )

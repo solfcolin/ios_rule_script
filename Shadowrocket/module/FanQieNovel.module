@@ -224,13 +224,6 @@ DOMAIN,ap.dongqiudi.com,REJECT,extended-matching
 DOMAIN,apd-pcdnwxlogin.teg.tencent-cloud.net,REJECT,extended-matching
 DOMAIN,apd-pcdnwxnat.teg.tencent-cloud.net,REJECT,extended-matching
 DOMAIN,apd-pcdnwxstat.teg.tencent-cloud.net,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao-b.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao1.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao2.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao3.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao4.com,REJECT,extended-matching
-DOMAIN,api-access.pangolin-sdk-toutiao5.com,REJECT,extended-matching
 DOMAIN,api-ad-data.kajicam.com,REJECT,extended-matching
 DOMAIN,api-ad-product.huxiu.com,REJECT,extended-matching
 DOMAIN,api-ad.kajicam.com,REJECT,extended-matching
@@ -411,7 +404,6 @@ DOMAIN,globalapi.ad.xiaomi.com,REJECT,extended-matching
 DOMAIN,googleads.g.doubleclick-cn.net,REJECT,extended-matching
 DOMAIN,googleads.g.doubleclick.net,REJECT,extended-matching
 DOMAIN,gorgon.youdao.com,REJECT,extended-matching
-DOMAIN,gromore.pangolin-sdk-toutiao.com,REJECT,extended-matching
 DOMAIN,grs.dbankcloud.com,REJECT,extended-matching
 DOMAIN,grs.hicloud.com,REJECT,extended-matching
 DOMAIN,gslb.hpplay.cn,REJECT,extended-matching
@@ -509,8 +501,6 @@ DOMAIN,lng.xiaohongshu.com,REJECT,extended-matching
 DOMAIN,loading-cmp.hismarttv.com,REJECT,extended-matching
 DOMAIN,log-api-mn.huxiu.com,REJECT,extended-matching
 DOMAIN,log-api.huxiu.com,REJECT,extended-matching
-DOMAIN,log-api.pangolin-sdk-toutiao-b.com,REJECT,extended-matching
-DOMAIN,log-api.pangolin-sdk-toutiao.com,REJECT,extended-matching
 DOMAIN,log-auth.zztfly.com,REJECT,extended-matching
 DOMAIN,log-sdk.gifshow.com,REJECT,extended-matching
 DOMAIN,log-sdk.ksapisrv.com,REJECT,extended-matching
@@ -1003,8 +993,6 @@ DOMAIN-SUFFIX,micro-xdb.com,REJECT,extended-matching
 DOMAIN-SUFFIX,moatads.com,REJECT,extended-matching
 DOMAIN-SUFFIX,ndcpp.com,REJECT,extended-matching # # 广告 SDK：vc-mirror / vc-brain
 DOMAIN-SUFFIX,pangle.io,REJECT,extended-matching
-DOMAIN-SUFFIX,pangolin-sdk-toutiao-b.com,REJECT,extended-matching
-DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT,extended-matching
 DOMAIN-SUFFIX,pglstatp-toutiao.com,REJECT,extended-matching
 DOMAIN-SUFFIX,pkoplink.com,REJECT,extended-matching
 DOMAIN-SUFFIX,qrstuvwxyzab.com,REJECT,extended-matching # # 随机子域广告 CDN（域名本身就是键盘序，明显是广告平台）
@@ -1047,6 +1035,12 @@ AND,((DOMAIN,ads5-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT
 # 注意：这里的域名必须从上方 [Rule] 移除，否则连接在域名阶段被 REJECT，重写根本没机会执行。
 ^https://ads[35]-normal(?:-(?:hl|lf|lq))?\.zijieapi\.com(?::443)?/ reject-dict
 
+[Map Local]
+# 穿山甲广告请求接口：返回 200 + 空 JSON，SDK 判定无广告，不触发报错/重试。
+# 这些域名（含 pangolin-sdk-toutiao* 整域）已从上方 [Rule] 移除，其余路径按正常链路放行。
+^https://[^/]*pangolin-sdk-toutiao[^/]*/api/ad/union/sdk/ data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+^https://(?:[^/]*\.)?snssdk\.com/api/ad/ data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+
 [MITM]
-# URL Rewrite 只对 MITM 域名生效；这些域名未做证书锁定（真机验证），其余共用 CDN 不加入。
-hostname = %APPEND% ads3-normal-hl.zijieapi.com,ads3-normal-lf.zijieapi.com,ads3-normal-lq.zijieapi.com,ads3-normal.zijieapi.com,ads5-normal-hl.zijieapi.com,ads5-normal-lf.zijieapi.com,ads5-normal-lq.zijieapi.com,ads5-normal.zijieapi.com
+# URL Rewrite / Map Local 只对 MITM 域名生效。
+hostname = %APPEND% *.pangolin-sdk-toutiao.com,*.pangolin-sdk-toutiao-b.com,*.pangolin-sdk-toutiao1.com,*.pangolin-sdk-toutiao2.com,*.pangolin-sdk-toutiao3.com,*.pangolin-sdk-toutiao4.com,*.pangolin-sdk-toutiao5.com,*.snssdk.com,ads3-normal-hl.zijieapi.com,ads3-normal-lf.zijieapi.com,ads3-normal-lq.zijieapi.com,ads3-normal.zijieapi.com,ads5-normal-hl.zijieapi.com,ads5-normal-lf.zijieapi.com,ads5-normal-lq.zijieapi.com,ads5-normal.zijieapi.com
