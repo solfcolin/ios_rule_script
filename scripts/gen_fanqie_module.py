@@ -106,7 +106,7 @@ MAP_LOCAL_MITM = [
 
 # 用户 2026-12-01 决策：把「数字序号 + 固定后缀」的埋点主机折叠成 DOMAIN-WILDCARD，
 #   避免上游每加一个序号就要补一条。这些是纯日志/埋点主机，非内容 CDN，通配无误伤。
-#   通配规则不支持 extended-matching（仅 DOMAIN/DOMAIN-SUFFIX 支持），故省略该参数。
+#   通配规则不支持 extended-matching（已 2026-12-03 全量移除该参数），本身也无须加。
 WILDCARD_RULES = [
     (r"^log\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT"),
     (r"^rtlog\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT"),
@@ -114,8 +114,9 @@ WILDCARD_RULES = [
     (r"^mon\d+-misc-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT"),
     (r"^mon\d+-misc-lf\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT"),
 ]
-# 用户 2026-12-01 决策：所有 DOMAIN / DOMAIN-SUFFIX 规则统一加 `extended-matching`
-# （CNAME 链别名域名同样命中），AND 子条件与 IP 类规则不适用，保持原样。
+# 用户 2026-12-03 决策：去掉所有 `extended-matching`（2026-12-01 曾全量加上）。
+#   经真机验证该参数与不加行为一致（规则均按主机名直配命中），且 AND 子条件与 IP 类规则不适用，
+#   故统一移除，规则只保留 `DOMAIN/DOMAIN-SUFFIX,X,REJECT`。
 
 
 RULE_RE = re.compile(
@@ -181,7 +182,7 @@ def build_module(exact, suffix, version, annotations):
     passthrough = dict_set | ml_set | wc_collapsed
 
     def rule_line(kind, d):
-        line = f"{kind},{d},REJECT,extended-matching"
+        line = f"{kind},{d},REJECT"
         if d in annotations:
             line += f" # {annotations[d]}"
         return line
@@ -192,9 +193,8 @@ def build_module(exact, suffix, version, annotations):
         "#!desc=（[Rule] DNS 层拦截 + 广告接口 reject-dict，源自 home-dns-adblock/config）",
         "[Rule]",
         "# 域名规则走 [Rule] DNS 层拦截，不依赖 [Host] 映射。",
-        "#   完整广告主机名 → `DOMAIN,X,REJECT,extended-matching` 精确拦（如 p9-ad-sign.byteimg.com）。",
-        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT,extended-matching` 拦 X 及全部子域（如 googleadservices.com）。",
-        "#   规则都加 `extended-matching`：CNAME 链里指向广告域的别名主机同样命中。",
+        "#   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 p9-ad-sign.byteimg.com）。",
+        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。",
         "#   `ads{3,5}-normal*` 广告投放接口不在此段：它们走 [URL Rewrite] reject-dict（见文件末尾），",
         "#     因为响应级 REJECT-DICT 能让 SDK 拿到空 JSON 而不是连接失败，不会触发报错/重试循环。",
         "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
