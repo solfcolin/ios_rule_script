@@ -14,8 +14,8 @@
 # ═══════════════════════════════════════════
 # 上游广告规则（自动生成，勿手改）
 # 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）
-# 条数：1020（已过白名单过滤）
-# 精确 951 条 + 后缀 69 条（其中 8 条改走 reject-dict）
+# 条数：1019（已过白名单过滤）
+# 精确 950 条 + 后缀 69 条（其中 8 条改走 reject-dict）
 DOMAIN,1500020991.vodplayer.wxamedia.com,REJECT
 DOMAIN,1500022744.vodplayer.wxamedia.com,REJECT
 DOMAIN,1500026601.vodplayer.wxamedia.com,REJECT
@@ -632,7 +632,6 @@ DOMAIN,p2pupgrade.gamedl.qq.com,REJECT
 DOMAIN,p3-ad-sign.byteimg.com,REJECT
 DOMAIN,p3-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p3-lm.adkwai.com,REJECT
-DOMAIN,p3-tt.byteimg.com,REJECT
 DOMAIN,p4-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p5-be-pack-sign.pglstatp-toutiao.com,REJECT
 DOMAIN,p6-ad-sign.byteimg.com,REJECT

@@ -1,12 +1,12 @@
 # 番茄小说 @zqzess
-# 生成时间：2026-11-29（规则最后变化日；仅在规则集变化时重生成并更新）
+# 生成时间：2026-12-03（规则最后变化日；仅在规则集变化时重生成并更新）
 # 用法：Quantumult X「分流」-> 「引用规则」，作为 filter_remote 引入，REJECT 走 REJECT 策略组。
 #
 # 上游广告规则（自动生成，勿手改；与 Shadowrocket 模块同源同规则集）
 # QX 语法：HOST / HOST-SUFFIX + REJECT（QX 的 REJECT 为 DNS 层拦截，返回 127.0.0.1 的 DNS 响应；
 #       DOMAIN/DOMAIN-SUFFIX 是 Surge 写法，圈X 不识别，勿改回）。
 # 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）
-# 条数：1020（951 精确 + 69 后缀）
+# 条数：1019（950 精确 + 69 后缀）
 #
 # 注意：本文件全量按上游生成，未保留原手写 QX 特化规则（IP-CIDR / 精确 HOST 绕开 HOST-SUFFIX 等），
 #       若个别域在圈X HOST-SUFFIX 下不命中，按真机请求记录改回精确 HOST。
@@ -648,7 +648,6 @@ HOST,p2pupgrade.gamedl.qq.com,REJECT
 HOST,p3-ad-sign.byteimg.com,REJECT
 HOST,p3-be-pack-sign.pglstatp-toutiao.com,REJECT
 HOST,p3-lm.adkwai.com,REJECT
-HOST,p3-tt.byteimg.com,REJECT
 HOST,p4-be-pack-sign.pglstatp-toutiao.com,REJECT
 HOST,p5-be-pack-sign.pglstatp-toutiao.com,REJECT
 HOST,p6-ad-sign.byteimg.com,REJECT
