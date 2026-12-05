@@ -14,8 +14,8 @@
 # ═══════════════════════════════════════════
 # 上游广告规则（自动生成，勿手改）
 # 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）
-# 条数：1020（已过白名单过滤）
-# 精确 951 条 + 后缀 69 条（其中 8 条改走 reject-dict）
+# 条数：1019（已过白名单过滤）
+# 精确 950 条 + 后缀 69 条（其中 8 条改走 reject-dict）
 DOMAIN,1500020991.vodplayer.wxamedia.com,REJECT,pre-matching,extended-matching
 DOMAIN,1500022744.vodplayer.wxamedia.com,REJECT,pre-matching,extended-matching
 DOMAIN,1500026601.vodplayer.wxamedia.com,REJECT,pre-matching,extended-matching
@@ -632,7 +632,6 @@ DOMAIN,p2pupgrade.gamedl.qq.com,REJECT,pre-matching,extended-matching
 DOMAIN,p3-ad-sign.byteimg.com,REJECT,pre-matching,extended-matching
 DOMAIN,p3-be-pack-sign.pglstatp-toutiao.com,REJECT,pre-matching,extended-matching
 DOMAIN,p3-lm.adkwai.com,REJECT,pre-matching,extended-matching
-DOMAIN,p3-tt.byteimg.com,REJECT,pre-matching,extended-matching
 DOMAIN,p4-be-pack-sign.pglstatp-toutiao.com,REJECT,pre-matching,extended-matching
 DOMAIN,p5-be-pack-sign.pglstatp-toutiao.com,REJECT,pre-matching,extended-matching
 DOMAIN,p6-ad-sign.byteimg.com,REJECT,pre-matching,extended-matching
@@ -1010,23 +1009,23 @@ DOMAIN-SUFFIX,yfanads.com,REJECT,pre-matching,extended-matching
 DOMAIN-SUFFIX,zhangyuyidong.cn,REJECT,pre-matching,extended-matching
 # ═══════════════════════════════════════════
 # 埋点主机折叠为通配：数字序号主机合并成一条，上游新增序号无需再补规则（纯埋点，非内容 CDN）。
-DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT
-DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT
-DOMAIN-WILDCARD,rtlog*-applog-lf.fqnovel.com,REJECT
-DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT
-DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT
+DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT,pre-matching,extended-matching
+DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT,pre-matching,extended-matching
+DOMAIN-WILDCARD,rtlog*-applog-lf.fqnovel.com,REJECT,pre-matching,extended-matching
+DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT,pre-matching,extended-matching
+DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT,pre-matching,extended-matching
 # ═══════════════════════════════════════════
 # 广告接口 UDP/QUIC 拦截（AND 逻辑规则，`PROTOCOL,UDP` 只掐 QUIC，TCP 通行）
 # 注意：Shadowrocket 对 `PROTOCOL` 子条件的支持未经确认；真机若请求记录无命中，删掉本段即可，上方 [Rule] 不受影响。
 # UDP 规则数：8
-AND,((DOMAIN,ads3-normal-hl.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads3-normal-lf.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads3-normal-lq.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads3-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads5-normal-hl.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads5-normal-lf.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads5-normal-lq.zijieapi.com),(PROTOCOL,UDP)),REJECT
-AND,((DOMAIN,ads5-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT
+AND,((DOMAIN,ads3-normal-hl.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads3-normal-lf.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads3-normal-lq.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads3-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads5-normal-hl.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads5-normal-lf.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads5-normal-lq.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
+AND,((DOMAIN,ads5-normal.zijieapi.com),(PROTOCOL,UDP)),REJECT,pre-matching,extended-matching
 
 [URL Rewrite]
 # 广告投放接口：reject-dict 返回空 JSON `{}`，SDK 视为请求成功，减少报错/重试循环。

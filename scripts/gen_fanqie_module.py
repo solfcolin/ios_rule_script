@@ -72,7 +72,7 @@ def wildcard_collapse(exact):
         for d in exact:
             if re.match(rex, d):
                 collapsed.add(d)
-        out.append(wc)
+        out.append(f"{wc}{RULE_OPTS}")
     return collapsed, out
 
 
@@ -106,7 +106,7 @@ MAP_LOCAL_MITM = [
 
 # 用户 2026-12-01 决策：把「数字序号 + 固定后缀」的埋点主机折叠成 DOMAIN-WILDCARD，
 #   避免上游每加一个序号就要补一条。这些是纯日志/埋点主机，非内容 CDN，通配无误伤。
-#   通配规则不支持 extended-matching（已 2026-12-03 全量移除该参数），本身也无须加。
+#   2026-12-05 起通配规则与 DOMAIN/DOMAIN-SUFFIX 一并加 `pre-matching,extended-matching`（覆盖 12-03 移除时"不支持"的判断）。
 WILDCARD_RULES = [
     (r"^log\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,log*-applog-hl.fqnovel.com,REJECT"),
     (r"^rtlog\d+-applog-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,rtlog*-applog-hl.fqnovel.com,REJECT"),
@@ -118,7 +118,7 @@ WILDCARD_RULES = [
 #   2026-12-01：曾全量给 DOMAIN / DOMAIN-SUFFIX 加 `extended-matching`。
 #   2026-12-03：真机验证与不加行为一致（规则均按主机名直配命中），全量移除。
 #   2026-12-05：决策对 DOMAIN / DOMAIN-SUFFIX 加 `pre-matching,extended-matching`（精确+后缀全量），
-#               DOMAIN-WILDCARD 不支持该参数，故通配规则不加。
+#               其后（同日）又扩展到 DOMAIN-WILDCARD 与 AND（UDP/QUIC）规则——覆盖 12-03"通配不支持/AND 不适用"的结论。
 #   幂等/版本：规则指纹（read_existing / module_rules）包含该参数，规则集未变保持原版本。
 RULE_OPTS = ",pre-matching,extended-matching"
 
@@ -156,10 +156,12 @@ def read_existing(path):
                     if line == f"{rex} {params}":
                         rules.add(f"ML,{rex}")
                         break
-                m = re.match(r"^DOMAIN-WILDCARD,([^,]+),REJECT$", line)
+                m = re.match(
+                    r"^DOMAIN-WILDCARD,([^,]+),(REJECT(?:,pre-matching)?(?:,extended-matching)?)$", line
+                )
                 if m:
-                    # 与 main() 的 `WC,{完整规则串}` 指纹一致，否则 WC 段恒判"规则变化"、版本每天被刷新。
-                    rules.add(f"WC,DOMAIN-WILDCARD,{m.group(1)},REJECT")
+                    # 与 main() 的 `WC,{完整规则串}` 指纹一致（含参数），否则 WC 段恒判"规则变化"、版本每天被刷新。
+                    rules.add(f"WC,DOMAIN-WILDCARD,{m.group(1)},{m.group(2)}")
     return rules, annotations
 
 
@@ -239,7 +241,7 @@ def build_module(exact, suffix, version, annotations):
         f"# UDP 规则数：{len(udp_hosts)}",
     ])
     for d in udp_hosts:
-        lines.append(f"AND,((DOMAIN,{d}),(PROTOCOL,UDP)),REJECT")
+        lines.append(f"AND,((DOMAIN,{d}),(PROTOCOL,UDP)),REJECT{RULE_OPTS}")
 
     # reject-dict：返回空 JSON，广告 SDK 拿到合法响应，不会因连接失败无限重试。
     lines.extend([
