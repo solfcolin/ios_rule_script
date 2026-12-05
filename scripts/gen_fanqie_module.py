@@ -76,8 +76,8 @@ def wildcard_collapse(exact):
     return collapsed, out
 
 
-# Map Local：广告 SDK 的请求接口返回 200 + 空 JSON，SDK 判定"无广告"。
-# 这些域名同样必须从 [Rule] 排除（含整域后缀），否则连接先被 REJECT，Map Local 失效。
+# Map Local（rule 层兜底）：广告 SDK 的请求接口返回 200 + 空 JSON，SDK 判定"无广告"。
+# 2026-12-05 起对应域名不再从 [Rule] 排除（DNS 层也拦），本段仅在 DNS 层漏网时兜底。
 MAP_LOCAL = [
     (
         r"^https://[^/]*pangolin-sdk-toutiao[^/]*/api/ad/union/sdk/",
@@ -88,9 +88,17 @@ MAP_LOCAL = [
         'data-type=text data="{}" status-code=200 header="Content-Type:application/json"',
     ),
 ]
-# 需要从 [Rule] 让路的域名：主机名含该串，或等于这些整域后缀。
-MAP_LOCAL_HOST_RE = re.compile(r"pangolin-sdk-toutiao")
-MAP_LOCAL_SUFFIX_EXCLUDE = {"pangolin-sdk-toutiao.com", "pangolin-sdk-toutiao-b.com"}
+# [Host] 段对广告专用接口域名做 DNS 层第二重拦截（server:127.0.0.1）。
+# 只含广告专用命名；snssdk.com 为字节公共接口域，整域屏蔽会打断登录/feed，不纳入。
+PANGOLIN_HOST_SUFFIXES = [
+    "pangolin-sdk-toutiao.com",
+    "pangolin-sdk-toutiao-b.com",
+    "pangolin-sdk-toutiao1.com",
+    "pangolin-sdk-toutiao2.com",
+    "pangolin-sdk-toutiao3.com",
+    "pangolin-sdk-toutiao4.com",
+    "pangolin-sdk-toutiao5.com",
+]
 # Map Local 需要 MITM；snssdk 用通配（其下已 REJECT 的主机不受影响，未列出的才会真正被改写）。
 MAP_LOCAL_MITM = [
     "*.pangolin-sdk-toutiao.com",
@@ -183,10 +191,10 @@ def build_module(exact, suffix, version, annotations):
     v = version
     dict_hosts = ads_dict_hosts(exact)
     dict_set = set(dict_hosts)
-    ml_hosts = [d for d in exact if MAP_LOCAL_HOST_RE.search(d)]
-    ml_set = set(ml_hosts)
     wc_collapsed, wc_lines = wildcard_collapse(exact)
-    passthrough = dict_set | ml_set | wc_collapsed
+    # ads{3,5}-normal / pangolin-sdk-toutiao* 不再从 [Rule] 排除（DNS 层也拦）；
+    # 仅埋点折叠主机仍不逐条列出。URL Rewrite / Map Local 保留作 rule 层兜底。
+    passthrough = wc_collapsed
 
     def rule_line(kind, d):
         opts = RULE_OPTS if kind in ("DOMAIN", "DOMAIN-SUFFIX") else ""
@@ -198,31 +206,38 @@ def build_module(exact, suffix, version, annotations):
     lines = [
         "#!name=番茄小说 @zqzess",
         f"#!desc=番茄小说/红果 DNS 广告屏蔽, version = {v}",
-        "#!desc=（[Rule] DNS 层拦截 + 广告接口 reject-dict，源自 home-dns-adblock/config）",
+        "#!desc=（[Rule]+[Host] DNS 层双层拦截 + 广告接口 [URL Rewrite]/[Map Local] rule 层，源自 home-dns-adblock/config）",
         "[Rule]",
-        "# 域名规则走 [Rule] DNS 层拦截，不依赖 [Host] 映射。",
+        "# 域名规则走 [Rule] DNS 层拦截；[Host] 段为 DNS 层第二重（见后），两层互为兜底。",
         "#   完整广告主机名 → `DOMAIN,X,REJECT,pre-matching,extended-matching` 精确拦（如 p9-ad-sign.byteimg.com）。",
         "#   注册域 → `DOMAIN-SUFFIX,X,REJECT,pre-matching,extended-matching` 拦 X 及全部子域（如 googleadservices.com）。",
-        "#   `ads{3,5}-normal*` 广告投放接口不在此段：它们走 [URL Rewrite] reject-dict（见文件末尾），",
-        "#     因为响应级 REJECT-DICT 能让 SDK 拿到空 JSON 而不是连接失败，不会触发报错/重试循环。",
-        "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
+        "#   `ads{3,5}-normal*` / `pangolin-sdk-toutiao*` 广告接口同样进本段（DNS 层 REJECT），",
+        "#     同时保留下方 [URL Rewrite] reject-dict / [Map Local] 空 JSON 作 rule 层兜底——DNS 层优先命中，rule 层仅在其漏网时执行。",
+        "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]；",
+        "#   2026-12-05 决策：全量广告域名 [Rule] 与 [Host] 都加（两层覆盖一致、互为兜底），rule 层兜底。",
         "# 白名单（正片/图床/基础设施）已剔除（来源 whitelist）；`-reading-ad.qznovelvod.com` 广告视频子域故意保留（正片走 -reading-video）。",
+        "# 注意：`snssdk.com` 为字节公共接口域（mssdk 签名/verify/vcs/mon 等），整域屏蔽会打断登录与 feed，",
+        "#   故仅保留其 /api/ad/ 路径级 [Map Local]，不纳入 [Rule] 整域 / [Host]。",
         "# ═══════════════════════════════════════════",
         "# 来源：home-dns-adblock/config（adblock-upstream.conf + adblock-extra.conf + adblock-fq.conf）",
         "# ═══════════════════════════════════════════",
         "# 上游广告规则（自动生成，勿手改）",
         "# 生成：GitHub Actions 定时任务（.github/workflows/sync-fanqie-module.yml）",
         f"# 条数：{total}（已过白名单过滤）",
-        f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条（其中 {len(dict_hosts)} 条改走 reject-dict）",
+        f"# 精确 {len(exact)} 条 + 后缀 {len(suffix)} 条（其中 {len(dict_hosts)} 条 ads 接口 + pangolin 整域三层并存）",
     ]
     for d in exact:
         if d in passthrough:
             continue
         lines.append(rule_line("DOMAIN", d))
     for d in suffix:
-        if d in MAP_LOCAL_SUFFIX_EXCLUDE:
-            continue
         lines.append(rule_line("DOMAIN-SUFFIX", d))
+    # pangolin-sdk-toutiao1..5.com 注册域不在上游规则集，但 [Host] 已整域匹配；为满足
+    # 「同一域名 [Rule] 与 [Host] 都加」，对不在 suffix 的 pangolin 注册域补 DOMAIN-SUFFIX。
+    # 广告专用命名（pangolin-sdk-toutiao），整域 REJECT 安全，CLAUDE.md 允许。
+    for d in PANGOLIN_HOST_SUFFIXES:
+        if d not in suffix:
+            lines.append(rule_line("DOMAIN-SUFFIX", d))
 
     if wc_lines:
         lines.extend([
@@ -232,28 +247,39 @@ def build_module(exact, suffix, version, annotations):
         for wc in wc_lines:
             lines.append(wc)
 
-    # UDP/QUIC：广告投放接口常走 QUIC（UDP 443），AND 规则只掐 UDP，TCP 正常流量放行。
-    udp_hosts = [d for d in exact if UDP_AND_RE.match(d)]
+    # UDP/QUIC：ads{3,5}-normal 已作为 `DOMAIN,X,REJECT` 全量进上方 [Rule]（覆盖全部协议含 UDP/QUIC），
+    #   无需再要 AND+PROTOCOL,UDP 子规则。历史：2026-12-01 曾用 AND 只掐 UDP，
+    #   但 SR 对 `PROTOCOL` 子条件的支持未经确认，且 DOMAIN REJECT 本就覆盖全部协议。
+
+    # [Host]：DNS 层第二重，覆盖范围与 [Rule] DOMAIN/DOMAIN-SUFFIX REJECT 完全一致（同一域名两层都配，总有一层生效）。
+    host_entries = list(exact) + list(suffix) + [d for d in PANGOLIN_HOST_SUFFIXES if d not in suffix]
     lines.extend([
-        "# ═══════════════════════════════════════════",
-        "# 广告接口 UDP/QUIC 拦截（AND 逻辑规则，`PROTOCOL,UDP` 只掐 QUIC，TCP 通行）",
-        "# 注意：Shadowrocket 对 `PROTOCOL` 子条件的支持未经确认；真机若请求记录无命中，删掉本段即可，上方 [Rule] 不受影响。",
-        f"# UDP 规则数：{len(udp_hosts)}",
+        "",
+        "[Host]",
+        "# DNS 层第二重：全量广告域名映射到 `server:127.0.0.1`（连接失败），与 [Rule] REJECT 覆盖范围一致、互为兜底。",
+        "# 坑（CLAUDE.md 实测，非猜测）：纯 IP 写法（127.0.0.1/0.0.0.0）不生效，必须 `server:` 前缀；",
+        "#   只拦 A（IPv4）记录，有 AAAA 的域名会从 IPv6 逃逸——但 [Rule] 层不受影响，仍会拦；",
+        "#   2026-11-29 曾全量改用本段真机实测一条不拦、2026-12-01 迁回 [Rule]；本次为第四次尝试（[Rule] 兜底，失败无碍）。",
+        "# [Host] 对注册域做整域后缀匹配（domain.com 匹配该域及全部子域），对精确主机（≥3 段）只匹配该主机；",
+        "#   故本段覆盖范围与 [Rule] 一致：不引入共用 CDN 整域（*.byteimg.com 等），snssdk.com/zijieapi.com 仅精确主机。",
+        f"# 条数：{len(host_entries)}",
     ])
-    for d in udp_hosts:
-        lines.append(f"AND,((DOMAIN,{d}),(PROTOCOL,UDP)),REJECT{RULE_OPTS}")
+    for d in host_entries:
+        lines.append(f"{d} = server:127.0.0.1")
 
     # reject-dict：返回空 JSON，广告 SDK 拿到合法响应，不会因连接失败无限重试。
     lines.extend([
         "",
         "[URL Rewrite]",
-        "# 广告投放接口：reject-dict 返回空 JSON `{}`，SDK 视为请求成功，减少报错/重试循环。",
-        "# 注意：这里的域名必须从上方 [Rule] 移除，否则连接在域名阶段被 REJECT，重写根本没机会执行。",
+        "# 广告投放接口（rule 层）：reject-dict 返回空 JSON `{}`，SDK 视为请求成功，减少报错/重试循环。",
+        "# 注意：这些域名已在 [Rule]/[Host] 做 DNS 层拦截（更先命中），本段为 rule 层兜底，",
+        "#       仅当 DNS 层因故放行（[Rule]/[Host] 未命中）时才执行。",
         f"{ADS_REWRITE_REGEX} reject-dict",
         "",
         "[Map Local]",
-        "# 穿山甲广告请求接口：返回 200 + 空 JSON，SDK 判定无广告，不触发报错/重试。",
-        "# 这些域名（含 pangolin-sdk-toutiao* 整域）已从上方 [Rule] 移除，其余路径按正常链路放行。",
+        "# 穿山甲 / snssdk 广告请求接口（rule 层）：返回 200 + 空 JSON，SDK 判定无广告，不触发报错/重试。",
+        "# pangolin-sdk-toutiao* 已在 [Rule]/[Host] 做 DNS 层拦截；snssdk.com 为公共接口域不整域拦，",
+        "#   仅本路径级改写生效（其余 snssdk.com 路径按正常链路放行，保障登录/feed）。",
     ])
     for rex, params in MAP_LOCAL:
         lines.append(f"{rex} {params}")
@@ -322,14 +348,11 @@ def main():
 
     exact, suffix = classify(domains)
     dict_set = set(ads_dict_hosts(exact))
-    ml_set = set(d for d in exact if MAP_LOCAL_HOST_RE.search(d))
     wc_collapsed, wc_lines = wildcard_collapse(exact)
     module_rules = set(
-        f"DOMAIN,{d},REJECT{RULE_OPTS}" for d in exact if d not in dict_set | ml_set | wc_collapsed
+        f"DOMAIN,{d},REJECT{RULE_OPTS}" for d in exact if d not in wc_collapsed
     ) | set(
-        f"DOMAIN-SUFFIX,{d},REJECT{RULE_OPTS}"
-        for d in suffix
-        if d not in MAP_LOCAL_SUFFIX_EXCLUDE
+        f"DOMAIN-SUFFIX,{d},REJECT{RULE_OPTS}" for d in suffix
     )
     if dict_set:
         module_rules.add(f"RW,{ADS_REWRITE_REGEX}")
@@ -337,6 +360,18 @@ def main():
         module_rules.add(f"ML,{rex}")
     for wc in wc_lines:
         module_rules.add(f"WC,{wc}")
+    # pangolin 注册域补全（与 build_module 的 [Rule] 补 DOMAIN-SUFFIX 一致）。
+    for d in PANGOLIN_HOST_SUFFIXES:
+        if d not in suffix:
+            module_rules.add(f"DOMAIN-SUFFIX,{d},REJECT{RULE_OPTS}")
+    # [Host] 段指纹（与 read_existing 的 HOST_RE 解析一致，保证版本幂等）。
+    for d in exact:
+        module_rules.add(f"HOST,{d}")
+    for d in suffix:
+        module_rules.add(f"HOST,{d}")
+    for d in PANGOLIN_HOST_SUFFIXES:
+        if d not in suffix:
+            module_rules.add(f"HOST,{d}")
     qx_rules = set(f"HOST,{d},REJECT" for d in exact) | set(
         f"HOST-SUFFIX,{d},REJECT" for d in suffix
     )
