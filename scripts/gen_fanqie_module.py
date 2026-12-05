@@ -114,13 +114,17 @@ WILDCARD_RULES = [
     (r"^mon\d+-misc-hl\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-hl.fqnovel.com,REJECT"),
     (r"^mon\d+-misc-lf\.fqnovel\.com$", "DOMAIN-WILDCARD,mon*-misc-lf.fqnovel.com,REJECT"),
 ]
-# 用户 2026-12-03 决策：去掉所有 `extended-matching`（2026-12-01 曾全量加上）。
-#   经真机验证该参数与不加行为一致（规则均按主机名直配命中），且 AND 子条件与 IP 类规则不适用，
-#   故统一移除，规则只保留 `DOMAIN/DOMAIN-SUFFIX,X,REJECT`。
+# 规则参数沿革（SR 规则级选项，仅 [Rule] 适用；位于动作之后、行尾注释之前）：
+#   2026-12-01：曾全量给 DOMAIN / DOMAIN-SUFFIX 加 `extended-matching`。
+#   2026-12-03：真机验证与不加行为一致（规则均按主机名直配命中），全量移除。
+#   2026-12-05：决策对 DOMAIN / DOMAIN-SUFFIX 加 `pre-matching,extended-matching`（精确+后缀全量），
+#               DOMAIN-WILDCARD 不支持该参数，故通配规则不加。
+#   幂等/版本：规则指纹（read_existing / module_rules）包含该参数，规则集未变保持原版本。
+RULE_OPTS = ",pre-matching,extended-matching"
 
 
 RULE_RE = re.compile(
-    r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),REJECT(?:,extended-matching)?\s*(?:#\s*(.*))?$"
+    r"^((?:DOMAIN|HOST)(?:-SUFFIX)?),([^,]+),(REJECT(?:,pre-matching)?(?:,extended-matching)?)\s*(?:#\s*(.*))?$"
 )
 HOST_RE = re.compile(r"^([^#=]+?)\s*=\s*(?:server:)?127\.0\.0\.1\s*(?:#\s*(.*))?$")
 
@@ -134,9 +138,9 @@ def read_existing(path):
                 line = raw.strip()
                 m = RULE_RE.match(line)
                 if m:
-                    rules.add(f"{m.group(1)},{m.group(2)},REJECT")
-                    if m.group(3):
-                        annotations[m.group(2)] = m.group(3)
+                    rules.add(f"{m.group(1)},{m.group(2)},{m.group(3)}")
+                    if m.group(4):
+                        annotations[m.group(2)] = m.group(4)
                     continue
                 m = HOST_RE.match(line)
                 if m:
@@ -154,7 +158,8 @@ def read_existing(path):
                         break
                 m = re.match(r"^DOMAIN-WILDCARD,([^,]+),REJECT$", line)
                 if m:
-                    rules.add(f"WC,{m.group(1)}")
+                    # 与 main() 的 `WC,{完整规则串}` 指纹一致，否则 WC 段恒判"规则变化"、版本每天被刷新。
+                    rules.add(f"WC,DOMAIN-WILDCARD,{m.group(1)},REJECT")
     return rules, annotations
 
 
@@ -182,7 +187,8 @@ def build_module(exact, suffix, version, annotations):
     passthrough = dict_set | ml_set | wc_collapsed
 
     def rule_line(kind, d):
-        line = f"{kind},{d},REJECT"
+        opts = RULE_OPTS if kind in ("DOMAIN", "DOMAIN-SUFFIX") else ""
+        line = f"{kind},{d},REJECT{opts}"
         if d in annotations:
             line += f" # {annotations[d]}"
         return line
@@ -193,8 +199,8 @@ def build_module(exact, suffix, version, annotations):
         "#!desc=（[Rule] DNS 层拦截 + 广告接口 reject-dict，源自 home-dns-adblock/config）",
         "[Rule]",
         "# 域名规则走 [Rule] DNS 层拦截，不依赖 [Host] 映射。",
-        "#   完整广告主机名 → `DOMAIN,X,REJECT` 精确拦（如 p9-ad-sign.byteimg.com）。",
-        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT` 拦 X 及全部子域（如 googleadservices.com）。",
+        "#   完整广告主机名 → `DOMAIN,X,REJECT,pre-matching,extended-matching` 精确拦（如 p9-ad-sign.byteimg.com）。",
+        "#   注册域 → `DOMAIN-SUFFIX,X,REJECT,pre-matching,extended-matching` 拦 X 及全部子域（如 googleadservices.com）。",
         "#   `ads{3,5}-normal*` 广告投放接口不在此段：它们走 [URL Rewrite] reject-dict（见文件末尾），",
         "#     因为响应级 REJECT-DICT 能让 SDK 拿到空 JSON 而不是连接失败，不会触发报错/重试循环。",
         "#   2026-11-29 曾全量改用 [Host] `X = 127.0.0.1`，真机实测一条不拦；2026-12-01 改回 [Rule]。",
@@ -317,9 +323,11 @@ def main():
     ml_set = set(d for d in exact if MAP_LOCAL_HOST_RE.search(d))
     wc_collapsed, wc_lines = wildcard_collapse(exact)
     module_rules = set(
-        f"DOMAIN,{d},REJECT" for d in exact if d not in dict_set | ml_set | wc_collapsed
+        f"DOMAIN,{d},REJECT{RULE_OPTS}" for d in exact if d not in dict_set | ml_set | wc_collapsed
     ) | set(
-        f"DOMAIN-SUFFIX,{d},REJECT" for d in suffix if d not in MAP_LOCAL_SUFFIX_EXCLUDE
+        f"DOMAIN-SUFFIX,{d},REJECT{RULE_OPTS}"
+        for d in suffix
+        if d not in MAP_LOCAL_SUFFIX_EXCLUDE
     )
     if dict_set:
         module_rules.add(f"RW,{ADS_REWRITE_REGEX}")
