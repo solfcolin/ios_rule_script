@@ -256,16 +256,17 @@ def build_module(exact, suffix, version, annotations):
     lines.extend([
         "",
         "[Host]",
-        "# DNS 层第二重：全量广告域名映射到 `server:127.0.0.1`（连接失败），与 [Rule] REJECT 覆盖范围一致、互为兜底。",
-        "# 坑（CLAUDE.md 实测，非猜测）：纯 IP 写法（127.0.0.1/0.0.0.0）不生效，必须 `server:` 前缀；",
-        "#   只拦 A（IPv4）记录，有 AAAA 的域名会从 IPv6 逃逸——但 [Rule] 层不受影响，仍会拦；",
-        "#   2026-11-29 曾全量改用本段真机实测一条不拦、2026-12-01 迁回 [Rule]；本次为第四次尝试（[Rule] 兜底，失败无碍）。",
+        "# DNS 层第二重：全量广告域名映射到 `127.0.0.1`（连接失败），与 [Rule] REJECT 覆盖范围一致、互为兜底。",
+        "# 写法沿革：CLAUDE.md 曾记载纯 IP（127.0.0.1/0.0.0.0）不生效、必须 `server:` 前缀（commit 8312968 实测）；",
+        "#   2026-12-06 用户指出此前有参数未配置（非写法问题），补齐后改用纯 IP `X = 127.0.0.1` 并重新真机测试。",
+        "#   真机若请求记录仍不命中，回退 `server:` 前缀或依赖 [Rule]（全量兜底，拦截不受影响）。",
+        "# 只拦 A（IPv4）记录，有 AAAA 的域名会从 IPv6 逃逸——但 [Rule] 层不受影响，仍会拦。",
         "# [Host] 对注册域做整域后缀匹配（domain.com 匹配该域及全部子域），对精确主机（≥3 段）只匹配该主机；",
         "#   故本段覆盖范围与 [Rule] 一致：不引入共用 CDN 整域（*.byteimg.com 等），snssdk.com/zijieapi.com 仅精确主机。",
         f"# 条数：{len(host_entries)}",
     ])
     for d in host_entries:
-        lines.append(f"{d} = server:127.0.0.1")
+        lines.append(f"{d} = 127.0.0.1")
 
     # reject-dict：返回空 JSON，广告 SDK 拿到合法响应，不会因连接失败无限重试。
     lines.extend([
